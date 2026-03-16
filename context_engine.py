@@ -707,36 +707,36 @@ async def _demo():
 
     # Write some artefacts
     engine.write(Artefact(
-        id="sales-001",
-        content="Q3: Himani closed Tata Consumer at ₹18L ARR. FMCG vertical now at 3 accounts.",
+        id="ticket-001",
+        content="Customer #4821: billing dispute, 3 prior tickets in 6 months. Last resolution was a $200 credit on Jan 15.",
         source=ArtefactSource.HUMAN_MEMORY,
-        agent_scope="sales_agent",
-        tags=["q3", "tata", "fmcg"],
+        agent_scope="support_agent",
+        tags=["billing", "escalation", "repeat"],
     ))
     engine.write(Artefact(
-        id="sales-002",
-        content="Diageo call scheduled Nov 12. Stakeholder: Priya Mehta, VP IT.",
-        source=ArtefactSource.AGENT_MEMORY,
-        agent_scope="sales_agent",
-    ))
-    engine.write(Artefact(
-        id="zopnight-001",
-        content="ZopNight reduces cloud idle cost by avg 34% for FMCG workloads (internal benchmark, Oct 2025)",
+        id="policy-001",
+        content="Refund policy v3.2 (updated March 1): max refund $500 without manager approval. Previous limit was $200.",
         source=ArtefactSource.HUMAN_MEMORY,
         agent_scope="global",
     ))
     engine.write(Artefact(
+        id="chat-001",
+        content="Chat transcript Feb 14: agent promised callback within 48h. Customer mentioned competitor pricing.",
+        source=ArtefactSource.AGENT_MEMORY,
+        agent_scope="support_agent",
+    ))
+    engine.write(Artefact(
         id="scratch-001",
-        content="Draft email to Diageo — not sent yet",
+        content="Draft response to customer — not reviewed yet",
         source=ArtefactSource.SCRATCHPAD,
-        agent_scope="sales_agent",
+        agent_scope="support_agent",
         ttl_seconds=300,
     ))
 
     # Assemble
     result = await engine.assemble(
-        query="What should I know before the Diageo call?",
-        agent_scope="sales_agent",
+        query="Customer #4821 is requesting a refund for a billing error. What context do I need?",
+        agent_scope="support_agent",
         token_budget=3_000,
     )
 

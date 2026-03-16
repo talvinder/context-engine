@@ -1,81 +1,99 @@
 # OS-Paged Context Engine
 
-A composable context assembly pipeline for LLM agents, built from four techniques borrowed from 60 years of constrained computing.
+Context lifecycle management for LLM agents. A four-stage pipeline that borrows techniques from OS memory management, ER triage, CPU architecture, and broadcast engineering.
 
-**Read the full writeup:** [The OS-Paged Context Engine](https://talvinder.com/frameworks/os-paged-context-engine/)
-
----
+**Full writeup:** [The OS-Paged Context Engine](https://talvinder.com/frameworks/os-paged-context-engine/)
 
 ## The Problem
 
-Every production agent system has the same failure mode: context rot. Stale artefacts silently served to the model. No audit trail. Token budgets blown with no graceful recovery. Multi-agent context bleeding across scopes.
+RAG solves retrieval. It doesn't solve lifecycle. Every production agent system hits the same failures: stale artefacts served silently, no audit trail, token budgets blown, multi-agent context bleeding across scopes.
 
-RAG solves retrieval. It doesn't solve lifecycle.
-
-## The Solution
-
-Four stages, each borrowing one technique from a domain that solved the same class of problem decades ago:
+## The Four Stages
 
 | Stage | Borrowed From | What It Fixes |
 |---|---|---|
-| **Triage Scoring** | ER START Protocol (1983) | Embedding 1000 artefacts per call — filter 60-80% before semantic scoring |
-| **Paged Context Store** | OS Virtual Memory + LRU + Dirty Bit (1962) | Stale context served silently — evict by recency, re-fetch on source change |
-| **Speculative Assembly** | CPU Reorder Buffer, Intel P6 (1995) | Hallucinations compounding across sessions — commit gate with rollback |
-| **Graceful Degradation** | Radio Programme Stack (1930s) | Token budget overflow crashing or silently truncating — 4-tier fallback |
+| **Triage Scoring** | ER START Protocol (1983) | Embedding 1000 artefacts per call. Filters 60-80% on cheap signals before semantic scoring. |
+| **Paged Context Store** | OS Virtual Memory (1962) | Stale context served silently. LRU eviction + dirty bit re-fetches changed sources. |
+| **Speculative Assembly** | CPU Reorder Buffer (1995) | Hallucinations compounding across sessions. Commit gate with rollback. |
+| **Graceful Degradation** | Radio Programme Stack (1930s) | Token overflow crashing or truncating. Four-tier fallback, never silent failure. |
+
+## Quick Start
+
+```bash
+curl -O https://raw.githubusercontent.com/talvinder/context-engine/main/context_engine.py
+python3 context_engine.py
+```
 
 ## Usage
 
 ```python
 from context_engine import ContextEngine, Artefact, ArtefactSource
 
-engine = ContextEngine(token_budget=100_000)
+engine = ContextEngine(token_budget=40_000)
 
-# Write artefacts (at any point in your app)
+# Write context from any source
 engine.write(Artefact(
-    id="meeting-001",
-    content="Q3 review: deal closed at 18L ARR. FMCG vertical now at 3 accounts.",
+    id="policy-001",
+    content="Refund policy v3.2: max $500 without manager approval.",
     source=ArtefactSource.HUMAN_MEMORY,
-    agent_scope="sales_agent",
+    agent_scope="support_agent",
 ))
 
-# Assemble context for a query
+# Assemble for a query (triage → page → assemble → fallback)
 result = await engine.assemble(
-    query="What should I know before the Diageo call?",
-    agent_scope="sales_agent",
-    token_budget=40_000,
+    query="Customer is requesting a refund for a billing error.",
+    agent_scope="support_agent",
+    token_budget=30_000,
 )
 
-# Pass to your LLM
-response = llm.complete(
-    system=system_prompt,
-    context=result.context_string,
-    user_message=user_query,
-)
+# Pass result.context_string to your LLM
+response = llm.call(result.context_string + user_query)
 
-# Commit or rollback based on response quality
-engine.commit(result.trace_id, confidence=0.85)
+# Commit or rollback based on evaluator confidence
+engine.commit(result.trace_id, confidence=0.88)
 ```
 
-## What You Get
+## When to Use This
 
-- **Zero dependencies** — stdlib only. Drop `context_engine.py` into any project.
-- **Works with any LLM API** — no framework lock-in.
-- **Immutable audit manifests** — every call produces a trace ID, artefact list, token count, degradation tier, and commit status. You can reconstruct exactly what the model saw.
-- **Pluggable semantic scoring** — pass your own `semantic_fn(query, content) -> float` or use the neutral 0.5 fallback.
+- Your agent persists context **across sessions** (not single-turn)
+- Your agent **writes back** to its own memory (creates compounding risk)
+- You need an **audit trail** for compliance or debugging
+- You have **>100 artefacts** per query and latency matters
+- You run **multiple agents** that must not see each other's context
 
-## Quick Start
+## When NOT to Use This
 
-```bash
-# No install needed — just copy the file
-curl -O https://raw.githubusercontent.com/talvinder/context-engine/main/context_engine.py
+- **Single-session chatbots**: no lifecycle to manage, RAG is sufficient
+- **Prototypes with <50 artefacts**: triage/LRU overhead exceeds benefit
+- **Read-only RAG** over a fixed corpus: no write-back means no compounding hallucination risk
+- **Simple Q&A**: if the agent doesn't maintain state, you don't need state management
 
-# Run the demo
-python context_engine.py
-```
+## API Reference
 
-## Files
+| Method | What It Does |
+|---|---|
+| `ContextEngine(token_budget, semantic_fn?, confidence_threshold?)` | Initialise with budget and optional embedding function |
+| `engine.write(artefact)` | Add an artefact to the store |
+| `engine.assemble(query, scope, budget?)` | Run the full 4-stage pipeline, return `ContextManifest` |
+| `engine.commit(trace_id, confidence)` | Commit (confidence >= threshold) or rollback |
+| `engine.get_audit_log()` | List all manifests for this session |
 
-- `context_engine.py` — the full library (~750 lines, zero deps)
+`ContextManifest` fields: `trace_id`, `context_string`, `artefact_ids`, `token_count`, `degradation_tier`, `committed`, `commit_reason`
+
+## Examples
+
+- [`examples/support_agent.py`](examples/support_agent.py) — Customer support billing escalation. Shows triage, dirty bit, commit gate, scope isolation.
+- [`examples/code_review_agent.py`](examples/code_review_agent.py) — PR review with style guide context. Shows scope isolation across repos.
+- [`examples/multi_agent_pipeline.py`](examples/multi_agent_pipeline.py) — Research + writer agents with separate scopes. Shows context bleeding prevention.
+
+## Docs
+
+- [**ARCHITECTURE.md**](ARCHITECTURE.md) — CS pattern mapping, Big O analysis, Context Density Metric, confidence calibration guidance, pre-computed summaries
+- [**LIMITATIONS.md**](LIMITATIONS.md) — What's demo vs production-ready (confidence evaluator, summarization, token counting, storage)
+
+## Zero Dependencies
+
+Standard library only. Drop `context_engine.py` into any project. Works with any LLM API.
 
 ## License
 
@@ -83,4 +101,4 @@ MIT
 
 ---
 
-Built by [Talvinder](https://talvinder.com) · [Full writeup](https://talvinder.com/frameworks/os-paged-context-engine/)
+Built by [Talvinder](https://talvinder.com) · [Full writeup](https://talvinder.com/frameworks/os-paged-context-engine/) · [Companion: Context Governance at Scale](https://talvinder.com/frameworks/context-governance-at-scale/)
